@@ -1,6 +1,6 @@
 # Section 3 — Pruning: `pruned_layers.py` and `prune.py`
 
-[⬅ Section 2: Training](02_training_train_util.md) · [Index](README.md) · [Notebook map](00_notebook_map.md)
+[⬅ Section 2: Training](02_training_train_util.md) · [Index](README.md) · [Notebook map](00_notebook_map.md) · [Next: Quantization ➡](04_quantization.md)
 
 > **Goal of this section:** see exactly **where** pruning happens in the code (which lines compute the threshold, build the mask and zero the weights), do the math by hand on a small example, understand why the `PruneLinear` / `PrunedConv` wrapper classes exist, and follow how the notebook (Cells 8 → 21) and `finetune_after_prune` use them.
 
@@ -17,6 +17,7 @@
 - [3.10 Life of a mask, from start to finish](#s3-10)
 - [3.11 Quirks and bugs to fix in your rewrite](#s3-11)
 - [3.12 Re-implementation checklist](#s3-12)
+- [3.13 The math with numbers: a toy matrix, then your real weights](#s3-13)
 
 ---
 
@@ -301,7 +302,11 @@ Your trained weights are **even more peaked at 0** than a Laplacian. Weight deca
 
 The result at the same total sparsity (73.1%):
 
-![per layer sparsity](figures/per_layer_sparsity.svg)
+![per layer sparsity](figures/p_per_layer_sparsity.png)
+
+Why the std bars have this shape: the more sharply a layer's weights peak at zero (high *kurtosis*), the more of them fall inside ±0.75σ. Each dot below is one layer of your baseline:
+
+![std sparsity vs kurtosis](figures/r_std_kurtosis.png)
 
 | | std, s = 0.75 (Cell 10) | percentage, q = 73.08 (Cell 17) |
 |---|---|---|
@@ -560,4 +565,87 @@ summary                uses W != 0                          (Cell 21)
 - [ ] Iterative `[40, 60, 75, 85]` + `finetune_after_prune`: after each stage `summary()` shows exactly q% per layer, and fine-tuning never lowers it.
 - [ ] Final check: `summary` on `ckpts/net_after_pruning.pt` → 571,759 non-zero, test ≈ 90.81%.
 
-[⬅ Section 2: Training](02_training_train_util.md) · [Index](README.md) · [Notebook map](00_notebook_map.md)
+---
+
+<a id="s3-13"></a>
+## 3.13 The math with numbers: a toy matrix, then your real weights
+
+### (a) Percentage pruning by hand on a 4×4 matrix
+
+This 4×4 matrix is the **running example** that Sections [4](04_quantization.md#s4-3) and [5](05_huffman_coding.md#s5-3) keep compressing.
+
+![toy pruning](figures/p_toy_matrix.png)
+
+**Step 1, sort |W|** (16 values):
+
+```
+index:  0    1    2    3    4    5    6    7    8    9    10   11   12   13   14   15
+|w| :  0.01 0.02 0.03 0.04 0.04 0.05 0.08 0.09 0.11 0.12 0.23 0.29 0.34 0.45 0.47 0.52
+```
+
+**Step 2, the q-th percentile** (NumPy's default *linear* interpolation). For n values, the percentile sits at position $`r = \frac{q}{100}(n-1)`$ in the sorted list:
+
+```math
+q = 37.5:\quad r = 0.375 \times 15 = 5.625
+\quad\Rightarrow\quad
+t = |w|_{(5)} + 0.625\,\big(|w|_{(6)} - |w|_{(5)}\big) = 0.05 + 0.625 \times 0.03 = \mathbf{0.06875}
+```
+
+**Step 3, mask and multiply:** $`M_{ij} = [\,|W_{ij}| \ge t\,]`$, $`W' = W \odot M`$. The 6 entries below 0.06875 become 0, the 10 others are untouched. Sparsity = 6/16 = **37.5% = q**, as promised.
+
+**The std method on the same matrix:** $`\sigma = \text{np.std}(W) = 0.2485`$, so $`t = 0.75\sigma = 0.1863`$. That prunes 10 of 16 (62.5%), much more than percentage at q = 37.5, because this toy matrix has a few large weights that inflate σ. That's the same effect that makes std prune c12/c13 hardest in your network ([§6.5](06_compression_and_report_check.md#s6-5)).
+
+```python
+import numpy as np
+W = np.array([[0.03,-0.52,0.01,0.11],[0.23,-0.04,-0.09,0.02],[-0.05,0.47,-0.34,0.08],[-0.12,0.04,-0.45,0.29]])
+t = np.percentile(np.abs(W), 37.5)          # 0.06875
+M = (np.abs(W) >= t).astype(float)          # exactly what prune_by_percentage stores in self.mask
+print(t, 1 - M.mean())                      # 0.06875 0.375
+print(0.75 * np.std(W), np.mean(np.abs(W) < 0.75 * np.std(W)))   # 0.1863 0.625
+```
+
+### (b) The same thing on your real layer c6
+
+![c6 histogram](figures/p_hist_real.png)
+
+*Top: all 147,456 weights of c6 in `ckpts/net_before_pruning.pt`. Each threshold prunes everything between its two vertical lines. Bottom: the 22,119 survivors in `ckpts/net_after_pruning.pt` (the 125,337 zeros are not drawn).*
+
+| | std, s = 0.75 (Cell 10) | percentage, q = 85 (final stage of Cell 20) |
+|---|---|---|
+| threshold t on the baseline weights | 0.75 × 0.0275 = **0.0207** | 85th percentile of \|W\| = **0.0394** |
+| fraction of c6 pruned | 54.85% | 85% |
+
+**Reading the bottom plot:** the survivors form two humps around ±0.05 with an empty gap in the middle. That's what magnitude pruning looks like. But the gap is not a clean cut at ±0.0394: the smallest survivor is |w| = 0.0072. The reason is that the threshold is applied at each of the 4 stages on the **fine-tuned** weights, and fine-tuning keeps moving the survivors afterwards ([§2.15](02_training_train_util.md#s2-15)). Only the pruned ones are frozen at 0.
+
+### (c) What a real mask looks like
+
+![fc1 mask](figures/p_mask_real.png)
+
+fc1's mask keeps **9,831 of 65,536 = 15.0%**. The kept entries are scattered, not in blocks. That's **unstructured** pruning: the matrix keeps its 256×256 shape and only individual entries are zero. A few whole rows and columns did empty out: 2 of the 256 output neurons and 59 of the 256 input features have no surviving weight at all.
+
+### (d) Whole filters that died
+
+For a conv layer, an "all-zero filter" means a whole output channel produces only its bias. Counting them in `net_after_pruning.pt`, and comparing with the BatchNorm scale γ of the same channel in `net_before_pruning.pt`:
+
+| layer | channels | all-zero filters after pruning | of those, already "dead" in the baseline (\|γ\| < 0.001) |
+|---|---|---|---|
+| c1 | 32 | **16** | **15** |
+| c3 | 64 | 1 | 1 |
+| c7 | 128 | 1 | 1 |
+| c8, c9 | 256 | 1 each | 0 |
+| c10 | 256 | 20 | 4 |
+| c11 | 256 | **40** | **25** |
+| c12 | 256 | **40** | **28** |
+| other layers | | 0 | 0 |
+
+**What this means:** during the original 200-epoch training, weight decay had already switched off many channels. Their conv weights and their BN γ, β all shrank to ≈ 0, so after ReLU they output 0 for every image ([§1.13](01_model_vgg16.md#s1-13)). Pruning then simply removed them. In c1 the network was effectively using only 17 of its 32 channels **before** any pruning. This is one reason 85% pruning costs only ~1 point of accuracy.
+
+### (e) Accuracy vs sparsity, as one chart
+
+![accuracy vs sparsity](figures/p_acc_vs_sparsity.png)
+
+Single-axis version of the Assignment 2(d) plot (Cells 12 and 17). One-shot std pruning holds accuracy up to ~60% sparsity and then collapses. At the same 73% sparsity, percentage pruning is 30 points worse. Iterative pruning with fine-tuning ([§3.9](#s3-9)) reaches 85% at 90.81%, which is far beyond this curve.
+
+---
+
+[⬅ Section 2: Training](02_training_train_util.md) · [Index](README.md) · [Notebook map](00_notebook_map.md) · [Next: Quantization ➡](04_quantization.md)

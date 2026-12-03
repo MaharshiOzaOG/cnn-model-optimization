@@ -27,6 +27,7 @@
 - [2.12 `test()`](#s2-12)
 - [2.13 How the notebook calls `train_util.py`](#s2-13)
 - [2.14 Re-implementation checklist](#s2-14)
+- [2.15 The math with numbers: one training step, by hand](#s2-15)
 
 ---
 
@@ -637,5 +638,116 @@ Write `my_train.py` from scratch:
 - [ ] `finetune_after_prune`: identical loop + `grad *= mask` between `backward()` and `step()`.
 - [ ] Sanity test: train for 2 epochs on GPU. Accuracy should pass ~60–70%, and the loss should fall from ~2.3 (random guessing = −log 0.1).
 - [ ] Sanity test for masking: prune, fine-tune for 1 epoch, run `summary(net)`. Sparsity must be **unchanged**.
+
+---
+
+<a id="s2-15"></a>
+## 2.15 The math with numbers: one training step, by hand
+
+[§2.6](#s2-6) showed the six lines of the batch loop. Here's what they compute, with numbers.
+
+### (a) Softmax + cross-entropy: from logits to a loss
+
+`outputs = net(inputs)` gives 10 **logits** $`z`$ per image. `CrossEntropyLoss` turns them into probabilities and a loss:
+
+```math
+p_j = \frac{e^{z_j}}{\sum_k e^{z_k}}, \qquad L = -\log p_y \quad (y = \text{true class})
+```
+
+![softmax and gradient](figures/t_softmax_ce.png)
+
+For this "cat" image: $`\sum_k e^{z_k} = 40.87`$, so $`p_{\text{cat}} = e^{3.1}/40.87 = 22.20/40.87 = 0.543`$ and $`L = -\log 0.543 = 0.61`$. A perfect prediction ($`p_y = 1`$) would give $`L = 0`$. Random guessing ($`p_y = 0.1`$) gives $`L = 2.30`$, which is where training starts.
+
+### (b) The gradient of the loss is just "p − y"
+
+Write $`L = -z_y + \log\sum_k e^{z_k}`$ and differentiate with respect to each logit:
+
+```math
+\frac{\partial L}{\partial z_j} = -[j = y] + \frac{e^{z_j}}{\sum_k e^{z_k}} = p_j - y_j
+\qquad (y_j = 1 \text{ for the true class, else } 0)
+```
+
+Panel ③ above: cat gets $`0.543 - 1 = -0.457`$ (push the logit **up**), dog gets $`+0.181`$ (push it **down**), and so on. The wronger the prediction, the bigger the push.
+
+### (c) One complete SGD step on a tiny classifier
+
+A linear classifier with 3 classes and 2 inputs. This is exactly what fc3 does, just with 10 classes and 256 inputs.
+
+```math
+\mathbf x = \begin{bmatrix}1\\2\end{bmatrix},\quad
+W = \begin{bmatrix}0.5 & -0.2\\ 0.1 & 0.3\\ -0.3 & 0.2\end{bmatrix},\quad y = \text{class }1
+```
+
+| step | code ([§2.6](#s2-6)) | math | numbers |
+|---|---|---|---|
+| ② forward | `outputs = net(inputs)` | $`z = W\mathbf x`$ | $`z = [0.1,\ 0.7,\ 0.1]`$ |
+| ③ loss | `criterion(outputs, targets)` | $`p = \text{softmax}(z)`$, $`L = -\log p_1`$ | $`p = [0.262,\ 0.477,\ 0.262]`$, $`L = 0.741`$ |
+| ④ backward | `loss.backward()` | $`\partial L/\partial z = p - y`$ | $`[0.262,\ -0.523,\ 0.262]`$ |
+| | (fills `W.grad`) | $`\partial L/\partial W = (p - y)\,\mathbf x^{\top}`$ | $`\begin{bmatrix}0.262 & 0.523\\ -0.523 & -1.047\\ 0.262 & 0.523\end{bmatrix}`$ |
+| ⑤ update | `optimizer.step()` | $`W \leftarrow W - \eta\,\partial L/\partial W`$, η = 0.1 | $`W = \begin{bmatrix}0.474 & -0.252\\ 0.152 & 0.405\\ -0.326 & 0.148\end{bmatrix}`$ |
+| check | forward again | | $`z = [-0.031,\ 0.962,\ -0.031]`$, $`p_1 = 0.574`$, **L = 0.555** (was 0.741) ✓ |
+
+```python
+import numpy as np
+x = np.array([1., 2.]); W = np.array([[.5, -.2], [.1, .3], [-.3, .2]]); y = 1
+z = W @ x; p = np.exp(z) / np.exp(z).sum(); L = -np.log(p[y])
+g = p.copy(); g[y] -= 1                    # dL/dz = p - y
+dW = np.outer(g, x)                        # dL/dW = (p - y) x^T   ← what loss.backward() puts in .grad
+W = W - 0.1 * dW                           # ← what optimizer.step() does (without momentum/decay)
+```
+
+**In the real network** the backward pass doesn't stop at fc3. The chain rule hands $`\partial L/\partial \mathbf x = W^{\top}(p - y)`$ back to the layer before. Each layer does the same: it multiplies by its own local derivative and passes the result on. ReLU passes the gradient where its input was > 0 and blocks it (0) elsewhere. With a batch of 128, `CrossEntropyLoss` averages the loss, so `.grad` is the **average** of the 128 per-image gradients.
+
+### (d) What `optimizer.step()` really does: momentum + weight decay
+
+`SGD(lr=η, momentum=μ, weight_decay=λ)` applies, for every parameter $`w`$:
+
+```math
+g \leftarrow \nabla_w L + \lambda w, \qquad v \leftarrow \mu v + g, \qquad w \leftarrow w - \eta\, v
+```
+
+**Momentum in numbers.** If the gradient stayed constant at $`g = 1`$, with μ = 0.9 the velocity would grow as
+
+| step | 1 | 2 | 3 | 5 | 10 | 20 | 30 | ∞ |
+|---|---|---|---|---|---|---|---|---|
+| v | 1 | 1.9 | 2.71 | 4.10 | 6.51 | 8.78 | 9.58 | $`\frac{1}{1-\mu} = 10`$ |
+
+So in a direction where the gradient is consistent, momentum moves **up to 10× faster**. Where it flips sign every step (zig-zag), the terms cancel.
+
+![momentum](figures/t_momentum.png)
+
+*30 steps on a long, narrow bowl. Plain SGD zig-zags across the narrow direction and ends 0.48 from the minimum. Momentum damps the zig-zag and ends 0.11 away.*
+
+**Weight decay in numbers.** Suppose nothing in the loss cares about some weight ($`\nabla_w L = 0`$). Then each step shrinks it by a factor $`(1 - \eta\lambda)`$, and momentum multiplies the effect by $`1/(1-\mu)`$:
+
+```math
+w_t \approx w_0\, e^{-\frac{\eta\lambda}{1-\mu} t}
+= w_0\, e^{-\frac{0.1 \times 0.0005}{0.1} \times 39{,}100}
+= w_0 \times 3 \times 10^{-9}
+```
+
+using 39,100 steps = 100 epochs × 391 batches at lr 0.1. Any weight the loss doesn't defend is **driven to zero** in the first half of training. That's the mechanism behind the dead channels in [§1.13 (d)](01_model_vgg16.md#s1-13), and it's part of why so much can be pruned later.
+
+### (e) The learning-rate schedule
+
+![lr schedule](figures/t_lr_schedule.png)
+
+`MultiStepLR(milestones=[100, 150], gamma=0.1)` for Cell 5's `train(epochs=200, lr=0.1)`. Big steps first (explore), then 10× and 100× smaller steps (settle into a minimum). `finetune_after_prune` makes a fresh optimizer with `lr=0.001` for 15 epochs ([§2.11](#s2-11)), which is the small-step regime from the start. It only needs to *adjust* the surviving weights, not learn from scratch.
+
+### (f) Why the deep layers end up with tiny weights
+
+Weight standard deviation per layer: at initialisation (`normal_(0, sqrt(2/(n+m)))` in `pruned_layers.py`) vs after 200 epochs (`ckpts/net_before_pruning.pt`):
+
+| layer | c1 | c4 | c8 | c10 | c12 | c13 | fc1 | fc2 | fc3 |
+|---|---|---|---|---|---|---|---|---|---|
+| followed by BatchNorm? | yes | yes | yes | yes | yes | yes | yes | yes | **no** |
+| σ at init | 0.080 | 0.042 | 0.024 | 0.021 | 0.021 | 0.021 | 0.063 | 0.063 | 0.087 |
+| σ trained | 0.152 | 0.042 | 0.015 | 0.0045 | **0.0016** | **0.0019** | 0.0068 | 0.0083 | **0.117** |
+
+Every layer **followed by BatchNorm** can be scaled down without changing the network's output, because BN divides the scale back out: $`\text{BN}(a\cdot W\mathbf x) = \text{BN}(W\mathbf x)`$ for $`a > 0`$. So the loss gives no reason to keep those weights large, and weight decay (d) steadily shrinks them. That's how c12 got to σ = 0.0016, 13× below its init. **fc3 has no BN after it**: its scale directly sets the logits, so the loss defends it, and its σ grew. (c1 grew too. It's the first layer, with only 27 inputs per output, and its gradients are large enough to outweigh the decay.)
+
+**Why this matters later:** pruning thresholds, centroids and Huffman codes all depend on these scales. c12's 16 centroids are within ±0.057, and its two most common centroids, ±0.0017, are what give it the best Huffman saving ([§5.5](05_huffman_coding.md#s5-5)).
+
+---
 
 [⬅ Section 1: Model](01_model_vgg16.md) · [Index](README.md) · [Notebook map](00_notebook_map.md) · [Next: Pruning ➡](03_pruning.md)

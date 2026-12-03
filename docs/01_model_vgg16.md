@@ -17,6 +17,7 @@
 - [1.10 Parameter count, layer by layer](#s1-10)
 - [1.11 Re-implementation checklist](#s1-11)
 - [1.12 How the notebook uses `vgg16.py`](#s1-12)
+- [1.13 The math with numbers: what each layer computes](#s1-13)
 
 ---
 
@@ -521,5 +522,98 @@ Things to notice:
 - **Every stage builds a fresh `VGG16_half()` and loads a checkpoint.** A `.pt` file holds only numbers (the `state_dict`), not the class. `vgg16.py` supplies the structure, and the file fills in the values. That's why a rewritten class must keep exactly the same layers, order and attribute names (including `classifer`) to load these checkpoints.
 - **`forward` is never called by name in the notebook.** It runs inside `train`, `finetune_after_prune` and `test` whenever they do `outputs = net(inputs)` ([T7](02_training_train_util.md#t7)).
 - **The compression code relies on the layer classes, not on `VGG16_half` itself.** `prune.py`, `quantize.py`, `huffman_coding.py` and `summary.py` all walk `net.named_modules()` and pick out `PrunedConv` / `PruneLinear` ([§3.7](03_pruning.md#s3-7)).
+
+---
+
+<a id="s1-13"></a>
+## 1.13 The math with numbers: what each layer computes
+
+[§1.2](#s1-2) described the building blocks in words. Here each one is a formula, with small numbers you can check by hand and real numbers from your checkpoint.
+
+### (a) Convolution: a sliding sum of products
+
+For output channel $`o`$ at pixel $`(i, j)`$, with a 3×3 kernel and padding 1:
+
+```math
+y[o, i, j] \;=\; b[o] \;+\; \sum_{c=1}^{C_{in}} \sum_{u=0}^{2} \sum_{v=0}^{2} W[o, c, u, v]\; x_{\text{pad}}[c,\; i+u,\; j+v]
+```
+
+One channel, one 3×3 kernel, a 4×4 image:
+
+![convolution with numbers](figures/m_conv_numeric.png)
+
+```python
+import numpy as np
+X = np.array([[1,2,0,1],[0,1,3,1],[2,1,0,2],[1,0,1,1]])
+K = np.array([[1,0,-1],[1,0,-1],[1,0,-1]])          # a vertical-edge detector
+Xp = np.pad(X, 1)                                     # padding=1 → output stays 4×4
+Y = np.array([[np.sum(Xp[i:i+3, j:j+3] * K) for j in range(4)] for i in range(4)])
+print(Y)        # [[-3 -2  1  3] [-4  0  0  3] [-2 -1 -2  4] [-1  2 -2  1]]
+```
+
+**Size and count formulas used in [§1.10](#s1-10):**
+
+```math
+H_{out} = \frac{H_{in} + 2p - k}{s} + 1 = \frac{32 + 2 - 3}{1} + 1 = 32
+\qquad
+\#W = C_{out}\, C_{in}\, k^2 \;\;(\text{c12: } 256 \cdot 256 \cdot 9 = 589{,}824)
+```
+
+**Your real first-layer filters.** c1 has 32 filters of shape 3×3×3 (RGB). Drawn as tiny colour patches (grey = weight is exactly 0):
+
+![real first layer filters](figures/m_first_layer_filters.png)
+
+Each patch is scaled to its own largest weight, so every filter looks colourful in the top row. That hides the magnitudes: 15 of these filters are ≈ 1000× weaker than the others (max |w| ≤ 0.0014 vs a typical 0.39; see (d) below). After pruning (bottom row), 16 of the 32 filters are entirely grey (all zero). The other 16 keep 130 weights between them, about 8 of their 27 each.
+
+### (b) Linear layer: a matrix-vector product
+
+```math
+\mathbf{y} = W\mathbf{x} + \mathbf{b}, \qquad y_r = b_r + \sum_{c} W_{rc}\,x_c
+```
+
+| layer | W shape | x | y |
+|---|---|---|---|
+| fc1 | 256 × 256 | 256 features from `.mean(3).mean(2)` | 256 |
+| fc2 | 256 × 256 | 256 | 256 |
+| fc3 | 10 × 256 | 256 | **10 logits**, one per class |
+
+Row $`r`$ of $`W`$ is "the pattern neuron $`r`$ looks for". $`y_r`$ is large when $`\mathbf x`$ points the same way as that row. Pruning sets entries of $`W`$ to 0, so each output only sums over its surviving inputs ([§3.13](03_pruning.md#s3-13)).
+
+### (c) BatchNorm with your real numbers
+
+For each channel, BatchNorm normalises with the **running** mean/variance (at test time) and then rescales:
+
+```math
+\hat x = \frac{x - \mu_{\text{run}}}{\sqrt{\sigma^2_{\text{run}} + \epsilon}}, \qquad y = \gamma\,\hat x + \beta, \qquad \epsilon = 10^{-5}
+```
+
+Channel 18 of the first BN layer (`features.1`) in `ckpts/net_before_pruning.pt`:
+
+| γ (`weight`) | β (`bias`) | μ (`running_mean`) | σ² (`running_var`) |
+|---|---|---|---|
+| 0.1753 | 0.1208 | −0.0051 | 1.3322 |
+
+| conv output x | $`\hat x = (x - μ)/\sqrt{σ^2+ε}`$ | $`y = γ\hat x + β`$ | after ReLU |
+|---|---|---|---|
+| +1.0 | (1.0 + 0.0051) / 1.1542 = **0.8708** | 0.1753 × 0.8708 + 0.1208 = **0.2735** | 0.2735 |
+| −1.0 | (−1.0 + 0.0051) / 1.1542 = **−0.8620** | 0.1753 × (−0.8620) + 0.1208 = **−0.0303** | **0** |
+
+So β shifts where ReLU cuts off. Solving $`γ\hat x + β = 0`$ gives $`\hat x = -0.689`$, i.e. a conv output of x = −0.0051 − 0.689 × 1.1542 ≈ **−0.80**. This channel passes anything above −0.80 and blocks everything below.
+
+### (d) Dead channels: a surprise in your checkpoint
+
+In the same BN layer, **15 of the 32 channels have γ ≈ 0 and β ≈ 0**, and their conv filters are ≈ 0 too:
+
+```math
+\gamma \approx 0,\; \beta \approx 0 \;\Rightarrow\; y = \gamma\hat x + \beta \approx 0 \;\Rightarrow\; \text{ReLU}(y) = 0 \text{ for every image}
+```
+
+These channels are **dead**: weight decay (`reg=5e-4`, [§2.15](02_training_train_util.md#s2-15)) shrank everything in them to zero during training, and nothing pushed back. The same thing happens in c11 and c12 (about 30 dead channels each). Pruning later finds these filters full of tiny weights and removes them all ([§3.13 (d)](03_pruning.md#s3-13)).
+
+### (e) What the notebook does with these numbers
+
+The notebook never inspects them directly. `load_state_dict` (Cells 6, 8, 20–27) loads exactly these tensors (`features.1.weight` = γ, `features.1.bias` = β, `running_mean`, `running_var`), and `test(net)` calls `net.eval()` so that BN uses the running statistics, as in the table above ([§2.9](02_training_train_util.md#s2-9)). Pruning and quantization only touch conv/linear **weights**. BN numbers like these pass through the whole pipeline unchanged ([§4.10](04_quantization.md#s4-10)).
+
+---
 
 [⬅ Notebook map](00_notebook_map.md) · [Index](README.md) · [Next: Training ➡](02_training_train_util.md)

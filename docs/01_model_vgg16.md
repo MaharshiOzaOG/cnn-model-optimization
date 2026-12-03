@@ -1,6 +1,6 @@
 # Section 1 — The model: `VGG16` and `VGG16_half`
 
-[⬅ Back to index](README.md) · [Next: Training ➡](02_training_train_util.md)
+[⬅ Notebook map](00_notebook_map.md) · [Index](README.md) · [Next: Training ➡](02_training_train_util.md)
 
 > **Goal of this section:** by the end you should be able to rewrite `vgg16.py` from a blank file and explain every line: what VGG-16 is, what each layer does to the data, what `nn.Sequential`, `super().__init__()` and `forward` mean, and how the shapes flow from a 32×32 image to 10 class scores.
 
@@ -16,6 +16,7 @@
 - [1.9 Inside `PrunedConv` / `PruneLinear` (only the model part)](#s1-9)
 - [1.10 Parameter count, layer by layer](#s1-10)
 - [1.11 Re-implementation checklist](#s1-11)
+- [1.12 How the notebook uses `vgg16.py`](#s1-12)
 
 ---
 
@@ -479,4 +480,46 @@ Write `my_vgg16.py` from scratch, then tick these off:
 - [ ] Your class loads the real checkpoint: `net.load_state_dict(torch.load('ckpts/net_before_pruning.pt', map_location='cpu'))` without errors (this proves your layer order and names are identical).
 - [ ] Sum of weights over all conv/linear layers = 3,811,680.
 
-[⬅ Back to index](README.md) · [Next: Training ➡](02_training_train_util.md)
+---
+
+<a id="s1-12"></a>
+## 1.12 How the notebook uses `vgg16.py`
+
+The notebook never edits the model. It only does two things with it: **build** one (`VGG16_half()`) and **fill it** with saved weights (`load_state_dict`). Full cell list: [Notebook map](00_notebook_map.md).
+
+**Cell 3** imports the class ([N3](00_notebook_map.md#n3)): `from vgg16 import VGG16, VGG16_half` (`VGG16` is imported but never used).
+
+<a id="m10"></a>
+**[M10]** · [`Deepcompression.ipynb` Cell 5 ↗](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L128-L138) · Explained in → [§1.12](#s1-12)
+```python
+net = VGG16_half()          # runs VGG16_half.__init__ → 13 PrunedConv + 3 PruneLinear, random weights
+net = net.to(device)        # moves every registered weight to the GPU
+train(net, epochs=200, batch_size=128, lr=0.1, reg=5e-4)    # Section 2
+torch.save(net.state_dict(), os.path.join(checkpoint_dir, "net_before_pruning.pt"))
+```
+
+<a id="m11"></a>
+**[M11]** · [`Deepcompression.ipynb` Cell 6 ↗](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L178-L195) (same pattern in Cells [8](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L228-L235), [17](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L861-L881), [20](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L916-L949), [21](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1085-L1111), [23](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1172-L1203), [24](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1323-L1357), [25](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1406-L1443), [27](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1550-L1604)) · Explained in → [§1.12](#s1-12)
+```python
+net = VGG16_half()                                 # 1. build an EMPTY model of the right shape
+net = net.to(device)
+net.load_state_dict(torch.load(checkpoint_path))   # 2. overwrite the random weights with saved ones
+test(net)                                          # 3. use it: forward() runs inside test()
+```
+
+Code: [M10](#m10), [M11](#m11)
+
+```mermaid
+flowchart LR
+    A["VGG16_half()<br/>__init__ builds layers<br/>(random weights)"] --> B[".to(device)"]
+    B --> C{"which cell?"}
+    C -- "Cell 5" --> D["train(net)<br/>learns weights"] --> E["torch.save(state_dict)"]
+    C -- "Cells 6, 8, 17, 20 …" --> F["load_state_dict(torch.load(.pt))"] --> G["test / prune / quantize / huffman<br/>(all call net(x) → forward)"]
+```
+
+Things to notice:
+- **Every stage builds a fresh `VGG16_half()` and loads a checkpoint.** A `.pt` file holds only numbers (the `state_dict`), not the class. `vgg16.py` supplies the structure, and the file fills in the values. That's why a rewritten class must keep exactly the same layers, order and attribute names (including `classifer`) to load these checkpoints.
+- **`forward` is never called by name in the notebook.** It runs inside `train`, `finetune_after_prune` and `test` whenever they do `outputs = net(inputs)` ([T7](02_training_train_util.md#t7)).
+- **The compression code relies on the layer classes, not on `VGG16_half` itself.** `prune.py`, `quantize.py`, `huffman_coding.py` and `summary.py` all walk `net.named_modules()` and pick out `PrunedConv` / `PruneLinear` ([§3.7](03_pruning.md#s3-7)).
+
+[⬅ Notebook map](00_notebook_map.md) · [Index](README.md) · [Next: Training ➡](02_training_train_util.md)

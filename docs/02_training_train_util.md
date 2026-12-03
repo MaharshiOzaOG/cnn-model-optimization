@@ -1,6 +1,6 @@
 # Section 2 — Training, fine-tuning and testing: `train_util.py`
 
-[⬅ Section 1: Model](01_model_vgg16.md) · [Index](README.md)
+[⬅ Section 1: Model](01_model_vgg16.md) · [Index](README.md) · [Notebook map](00_notebook_map.md) · [Next: Pruning ➡](03_pruning.md)
 
 > **Goal of this section:** understand how the backpropagation you know from lectures turns into ~20 lines of PyTorch. This covers data preprocessing and augmentation, `DataLoader`s, the loss, the optimizer, the **epoch loop** and **batch loop**, evaluation, checkpointing, how `finetune_after_prune` keeps pruned weights at zero, and `test()`.
 
@@ -25,7 +25,7 @@
 - [2.10 Saving the best checkpoint](#s2-10)
 - [2.11 `finetune_after_prune`: training with masks](#s2-11)
 - [2.12 `test()`](#s2-12)
-- [2.13 How the notebook calls these](#s2-13)
+- [2.13 How the notebook calls `train_util.py`](#s2-13)
 - [2.14 Re-implementation checklist](#s2-14)
 
 ---
@@ -574,18 +574,51 @@ A standalone copy of the evaluation phase from [§2.9](#s2-9): build the test lo
 ---
 
 <a id="s2-13"></a>
-## 2.13 How the notebook calls these
+## 2.13 How the notebook calls `train_util.py`
 
+Cell 3 imports all three functions: `from train_util import train, finetune_after_prune, test` ([N3](00_notebook_map.md#n3)).
+
+| Function | Called in | With | Result |
+|---|---|---|---|
+| `train` | [Cell 5 ↗](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L128-L138) | `epochs=200, batch_size=128, lr=0.1, reg=5e-4` | 91.90% baseline |
+| `finetune_after_prune` | [Cell 20 ↗](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L916-L949), once per pruning stage | `epochs=15, batch_size=128, lr=0.001, reg=5e-5` | 90.81% at 85% sparsity |
+| `test` | Cells [6](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L178-L195), [10](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L341-L352), [12](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L653-L666), [17](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L861-L881), [20](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L916-L949), [21](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1085-L1111), [23](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1172-L1203), [24](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1323-L1357), [25](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1406-L1443), [27](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L1550-L1604) | the model at that stage | every accuracy in the report |
+
+<a id="t15"></a>
+**[T15]** · [`Deepcompression.ipynb` Cell 5 ↗](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L128-L138) · Explained in → [§2.13](#s2-13)
 ```python
-net = VGG16_half().to(device)                                          # Section 1
-train(net, epochs=200, batch_size=128, lr=0.1, reg=5e-4)                # Assignment 1  → 91.90%
-
-net.load_state_dict(torch.load(".../net_before_pruning.pt"))
-for q in [40.0, 60.0, 75.0, 85.0]:                                      # Assignment 6 strategy
-    prune(net, method='percentage', q=q)                                # (Section 3, later)
-    finetune_after_prune(net, epochs=15, batch_size=128, lr=0.001, reg=5e-5)
-    test(net)                                                           # → 90.81% at 85% sparsity
+net = VGG16_half(); net = net.to(device)
+train(net, epochs=200, batch_size=128, lr=0.1, reg=5e-4)          # → T1…T11; also writes ./net_before_pruning.pt (best epoch)
+torch.save(net.state_dict(), os.path.join(checkpoint_dir, "net_before_pruning.pt"))   # Drive copy = LAST epoch
 ```
+
+<a id="t16"></a>
+**[T16]** · [`Deepcompression.ipynb` Cell 20 ↗](https://github.com/MaharshiOzaOG/cnn-model-optimization/blob/e7cdfa54727d1efd045efd02109b87eefca6c6d3/Deepcompression.ipynb?plain=1#L916-L949) · Explained in → [§2.13](#s2-13)
+```python
+for q in [40.0, 60.0, 75.0, 85.0]:
+    prune(net, method='percentage', q=q, s=0.0)                               # sets module.mask (Section 3)
+    finetune_after_prune(net, epochs=15, batch_size=128, lr=0.001, reg=5e-5)  # → T12, T13 read module.mask
+    test(net)                                                                 # → T14
+```
+
+Code: [T15](#t15), [T16](#t16)
+
+```mermaid
+flowchart TD
+    C5["Cell 5"] -->|"train(net, 200 ep, lr 0.1)"| TR["train()"]
+    TR -->|"writes"| F1[("net_before_pruning.pt")]
+    C20["Cell 20 loop ×4"] -->|"prune(net, q)"| PR["prune.py → mask"]
+    PR --> FT["finetune_after_prune(net, 15 ep, lr 0.001)"]
+    FT -->|"reads module.mask"| PR
+    FT -->|"writes"| F2[("net_after_pruning.pt")]
+    C6["Cells 6, 10, 12, 17, 20, 21, 23–27"] -->|"test(net)"| TE["test()"]
+```
+
+What to notice about how the notebook uses these functions:
+- **Same `net` object.** `train` and `finetune_after_prune` change the weights of the `net` passed in and return nothing ([§2.2](#s2-2)). After the call, the notebook's `net` is the trained or fine-tuned model.
+- **Two copies of every checkpoint.** The functions save the **best** epoch to the working directory (`/content/` on Colab, lost at disconnect). The notebook then saves the **current** (last-epoch) weights to Drive. The Drive file is the one submitted and in `ckpts/`.
+- **In Cell 20, each of the four `finetune_after_prune` calls overwrites `./net_after_pruning.pt`** and creates a new SGD optimizer (fresh momentum, constant lr 0.001). The `net` carries over from stage to stage. Only the masks change.
+- **`test` only prints.** That's why the s-sweep (Cell 12) and bit-sweep (Cell 24) accuracies were copied by hand into Cell 14's plot lists ([§2.12](#s2-12)).
 
 ---
 
@@ -605,4 +638,4 @@ Write `my_train.py` from scratch:
 - [ ] Sanity test: train for 2 epochs on GPU. Accuracy should pass ~60–70%, and the loss should fall from ~2.3 (random guessing = −log 0.1).
 - [ ] Sanity test for masking: prune, fine-tune for 1 epoch, run `summary(net)`. Sparsity must be **unchanged**.
 
-[⬅ Section 1: Model](01_model_vgg16.md) · [Index](README.md)
+[⬅ Section 1: Model](01_model_vgg16.md) · [Index](README.md) · [Notebook map](00_notebook_map.md) · [Next: Pruning ➡](03_pruning.md)

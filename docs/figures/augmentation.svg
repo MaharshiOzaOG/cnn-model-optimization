@@ -15,10 +15,10 @@
 <text x="575" y="128" font-size="20">→</text>
 <rect x="600" y="60" width="128" height="128" fill="#cde" stroke="#333"/>
 <text x="664" y="118" font-family="monospace">tensor</text><text x="664" y="138" font-family="monospace">[3,32,32]</text>
-<text x="664" y="210">ToTensor()</text><text x="664" y="226">0–255 → 0.0–1.0, HWC → CHW</text>
+<text x="664" y="210">ToTensor()</text><text x="664" y="226">0–255 → 0–1, HWC→CHW</text>
 <text x="755" y="128" font-size="20">→</text>
 <rect x="780" y="60" width="128" height="128" fill="#8ecae6" stroke="#333"/>
 <text x="844" y="118" font-family="monospace">≈ −2 … +2</text><text x="844" y="138" font-family="monospace">mean≈0</text>
-<text x="844" y="210">Normalize(mean, std)</text><text x="844" y="226">(x − 0.4914)/0.2023 for R …</text>
+<text x="844" y="210">Normalize(mean, std)</text><text x="844" y="226">x → (x − mean)/std</text>
 </g>
 </svg>

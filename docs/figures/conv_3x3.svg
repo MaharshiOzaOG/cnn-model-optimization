@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" font-family="Helvetica,Arial,sans-serif" font-size="13">
+<rect width="900" height="330" fill="#fff"/>
+<text x="450" y="26" text-anchor="middle" font-size="17" font-weight="bold">PrunedConv(in=3, out=32, kernel=3, stride=1, padding=1)</text>
+<!-- input grid 7x7 with padding ring -->
+<g stroke="#999">
+<rect x="40" y="60" width="210" height="210" fill="#eee"/>
+<rect x="70" y="90" width="150" height="150" fill="#f4d58d"/>
+</g>
+<g stroke="#bbb">
+<line x1="70" y1="60" x2="70" y2="270"/><line x1="100" y1="60" x2="100" y2="270"/><line x1="130" y1="60" x2="130" y2="270"/><line x1="160" y1="60" x2="160" y2="270"/><line x1="190" y1="60" x2="190" y2="270"/><line x1="220" y1="60" x2="220" y2="270"/>
+<line x1="40" y1="90" x2="250" y2="90"/><line x1="40" y1="120" x2="250" y2="120"/><line x1="40" y1="150" x2="250" y2="150"/><line x1="40" y1="180" x2="250" y2="180"/><line x1="40" y1="210" x2="250" y2="210"/><line x1="40" y1="240" x2="250" y2="240"/>
+</g>
+<rect x="40" y="60" width="90" height="90" fill="none" stroke="#d00" stroke-width="3"/>
+<text x="145" y="292" text-anchor="middle">input channel (grey ring = padding of zeros)</text>
+<text x="145" y="310" text-anchor="middle">red window = 3×3 kernel, slides 1 pixel (stride 1)</text>
+<!-- kernel -->
+<g stroke="#333"><rect x="330" y="120" width="90" height="90" fill="#ffccd5"/>
+<line x1="360" y1="120" x2="360" y2="210"/><line x1="390" y1="120" x2="390" y2="210"/><line x1="330" y1="150" x2="420" y2="150"/><line x1="330" y1="180" x2="420" y2="180"/></g>
+<text x="375" y="235" text-anchor="middle">one 3×3 filter per input channel</text>
+<text x="375" y="252" text-anchor="middle">= 3×3×3 = 27 weights</text>
+<text x="290" y="170" font-size="22">⊙</text><text x="440" y="170" font-size="22">→ Σ →</text>
+<!-- output -->
+<rect x="520" y="90" width="150" height="150" fill="#8ecae6" stroke="#333"/>
+<rect x="520" y="90" width="30" height="30" fill="#d00" opacity="0.6"/>
+<text x="595" y="262" text-anchor="middle">one output channel, still 32×32</text>
+<text x="595" y="279" text-anchor="middle">(padding=1 keeps the size)</text>
+<g font-size="12">
+<text x="700" y="110">Repeat with 32 different filters</text>
+<text x="700" y="128">→ 32 output channels.</text>
+<text x="700" y="160">weight tensor shape:</text>
+<text x="700" y="178" font-family="monospace">[out, in, k, k]</text>
+<text x="700" y="196" font-family="monospace">= [32, 3, 3, 3]</text>
+<text x="700" y="214">= 864 weights</text>
+<text x="700" y="246">Output size formula:</text>
+<text x="700" y="264" font-family="monospace">(H + 2p − k)/s + 1</text>
+<text x="700" y="282" font-family="monospace">(32 + 2 − 3)/1 + 1 = 32</text>
+</g>
+</svg>

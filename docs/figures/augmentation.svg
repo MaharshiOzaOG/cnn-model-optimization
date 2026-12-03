@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="260" font-family="Helvetica,Arial,sans-serif" font-size="13">
+<rect width="980" height="260" fill="#fff"/>
+<text x="490" y="26" text-anchor="middle" font-size="16" font-weight="bold">transform_train: what happens to ONE training image, every time it is loaded</text>
+<g text-anchor="middle">
+<rect x="30" y="60" width="128" height="128" fill="#f4d58d" stroke="#333"/><text x="94" y="128">🐱 32×32</text>
+<text x="94" y="210">original (PIL image,</text><text x="94" y="226">pixels 0–255)</text>
+<text x="185" y="128" font-size="20">→</text>
+<rect x="210" y="44" width="160" height="160" fill="#eee" stroke="#999"/><rect x="226" y="60" width="128" height="128" fill="#f4d58d" stroke="#333"/>
+<rect x="240" y="48" width="128" height="128" fill="none" stroke="#d00" stroke-width="3"/>
+<text x="290" y="128">🐱</text>
+<text x="290" y="226">RandomCrop(32, padding=4):</text><text x="290" y="242">pad to 40×40, cut random 32×32</text>
+<text x="395" y="128" font-size="20">→</text>
+<rect x="420" y="60" width="128" height="128" fill="#f4d58d" stroke="#333"/><text x="484" y="128" transform="scale(-1,1) translate(-968,0)">🐱</text>
+<text x="484" y="210">RandomHorizontalFlip()</text><text x="484" y="226">mirror with p = 0.5</text>
+<text x="575" y="128" font-size="20">→</text>
+<rect x="600" y="60" width="128" height="128" fill="#cde" stroke="#333"/>
+<text x="664" y="118" font-family="monospace">tensor</text><text x="664" y="138" font-family="monospace">[3,32,32]</text>
+<text x="664" y="210">ToTensor()</text><text x="664" y="226">0–255 → 0.0–1.0, HWC → CHW</text>
+<text x="755" y="128" font-size="20">→</text>
+<rect x="780" y="60" width="128" height="128" fill="#8ecae6" stroke="#333"/>
+<text x="844" y="118" font-family="monospace">≈ −2 … +2</text><text x="844" y="138" font-family="monospace">mean≈0</text>
+<text x="844" y="210">Normalize(mean, std)</text><text x="844" y="226">(x − 0.4914)/0.2023 for R …</text>
+</g>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="250" font-family="Helvetica,Arial,sans-serif" font-size="13">
+<rect width="900" height="250" fill="#fff"/>
+<text x="450" y="24" text-anchor="middle" font-size="16" font-weight="bold">Fine-tuning after pruning: grad ← grad × mask, so pruned weights never move</text>
+<g font-family="monospace" font-size="15" text-anchor="middle">
+<text x="110" y="60" font-family="Helvetica" font-size="13">weight (after prune)</text>
+<rect x="40" y="70" width="140" height="100" fill="#f4f4f4" stroke="#333"/>
+<text x="75" y="105">0.8</text><text x="145" y="105" fill="#bbb">0</text><text x="75" y="150" fill="#bbb">0</text><text x="145" y="150">-0.5</text>
+<text x="215" y="125" font-family="Helvetica">,</text>
+<text x="320" y="60" font-family="Helvetica" font-size="13">grad (from backward)</text>
+<rect x="250" y="70" width="140" height="100" fill="#ffe8b0" stroke="#333"/>
+<text x="285" y="105">0.1</text><text x="355" y="105">0.3</text><text x="285" y="150">-0.2</text><text x="355" y="150">0.05</text>
+<text x="420" y="125" font-family="Helvetica" font-size="20">×</text>
+<text x="520" y="60" font-family="Helvetica" font-size="13">mask</text>
+<rect x="450" y="70" width="140" height="100" fill="#dfd" stroke="#333"/>
+<text x="485" y="105">1</text><text x="555" y="105">0</text><text x="485" y="150">0</text><text x="555" y="150">1</text>
+<text x="620" y="125" font-family="Helvetica" font-size="20">=</text>
+<text x="730" y="60" font-family="Helvetica" font-size="13">masked grad</text>
+<rect x="660" y="70" width="140" height="100" fill="#cde" stroke="#333"/>
+<text x="695" y="105">0.1</text><text x="765" y="105" fill="#d00">0</text><text x="695" y="150" fill="#d00">0</text><text x="765" y="150">0.05</text>
+</g>
+<text x="450" y="205" text-anchor="middle">optimizer.step():  w ← w − lr·grad.  Where grad = 0 and w = 0, w stays exactly 0 → sparsity is preserved.</text>
+<text x="450" y="228" text-anchor="middle" font-size="12">Surviving weights (0.8, −0.5) keep learning and compensate for the removed ones.</text>
+</svg>

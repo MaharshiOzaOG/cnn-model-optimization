@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="260" font-family="Helvetica,Arial,sans-serif" font-size="13">
+<rect width="880" height="260" fill="#fff"/>
+<text x="440" y="26" text-anchor="middle" font-size="16" font-weight="bold">BatchNorm2d(C): per channel, across the whole batch and all pixels</text>
+<line x1="30" y1="200" x2="270" y2="200" stroke="#333"/>
+<path d="M60,200 C120,200 140,70 190,70 C240,70 250,200 270,200" fill="#f4d58d" stroke="#333"/>
+<text x="150" y="225" text-anchor="middle">raw conv outputs: mean 3.7, std 9 (drifts while training)</text>
+<text x="300" y="140" font-size="22">→</text>
+<line x1="340" y1="200" x2="580" y2="200" stroke="#333"/><line x1="460" y1="60" x2="460" y2="205" stroke="#999" stroke-dasharray="4"/>
+<path d="M370,200 C420,200 430,70 460,70 C490,70 500,200 550,200" fill="#8ecae6" stroke="#333"/>
+<text x="460" y="225" text-anchor="middle">x̂ = (x − μ_batch) / √(σ²_batch + ε)  → mean 0, std 1</text>
+<text x="600" y="140" font-size="22">→</text>
+<text x="640" y="100">y = γ · x̂ + β</text>
+<text x="640" y="122" font-size="12">γ (scale) and β (shift) are learned,</text>
+<text x="640" y="140" font-size="12">one pair per channel, so the network</text>
+<text x="640" y="158" font-size="12">can undo the normalisation if useful.</text>
+<text x="640" y="190" font-size="12">train(): uses batch μ,σ and updates</text>
+<text x="640" y="206" font-size="12">running averages.  eval(): uses the</text>
+<text x="640" y="222" font-size="12">stored running averages.</text>
+</svg>

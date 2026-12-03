@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="250" font-family="Helvetica,Arial,sans-serif" font-size="14">
+<rect width="860" height="250" fill="#fff"/>
+<text x="200" y="28" text-anchor="middle" font-size="16" font-weight="bold">ReLU: max(0, x)</text>
+<line x1="60" y1="200" x2="340" y2="200" stroke="#333"/><line x1="200" y1="50" x2="200" y2="215" stroke="#333"/>
+<polyline points="60,200 200,200 330,70" fill="none" stroke="#e76f51" stroke-width="3"/>
+<text x="90" y="190">negatives → 0</text><text x="250" y="110">positives pass</text>
+<text x="620" y="28" text-anchor="middle" font-size="16" font-weight="bold">MaxPool2d(2): keep the max of every 2×2</text>
+<g font-family="monospace" text-anchor="middle">
+<rect x="450" y="60" width="160" height="160" fill="#fff" stroke="#333"/>
+<rect x="450" y="60" width="80" height="80" fill="#ffccd5"/><rect x="530" y="60" width="80" height="80" fill="#cde"/>
+<rect x="450" y="140" width="80" height="80" fill="#dfd"/><rect x="530" y="140" width="80" height="80" fill="#ffe8b0"/>
+<text x="470" y="95">1</text><text x="510" y="95">3</text><text x="550" y="95">2</text><text x="590" y="95">0</text>
+<text x="470" y="135">5</text><text x="510" y="135">2</text><text x="550" y="135">1</text><text x="590" y="135">4</text>
+<text x="470" y="175">0</text><text x="510" y="175">1</text><text x="550" y="175">7</text><text x="590" y="175">2</text>
+<text x="470" y="215">2</text><text x="510" y="215">6</text><text x="550" y="215">3</text><text x="590" y="215">1</text>
+<text x="660" y="145" font-family="Helvetica">→</text>
+<rect x="700" y="100" width="40" height="40" fill="#ffccd5" stroke="#333"/><rect x="740" y="100" width="40" height="40" fill="#cde" stroke="#333"/>
+<rect x="700" y="140" width="40" height="40" fill="#dfd" stroke="#333"/><rect x="740" y="140" width="40" height="40" fill="#ffe8b0" stroke="#333"/>
+<text x="720" y="126">5</text><text x="760" y="126">4</text><text x="720" y="166">6</text><text x="760" y="166">7</text>
+</g>
+<text x="740" y="210" text-anchor="middle" font-size="12">4×4 → 2×2, no weights to learn</text>
+</svg>

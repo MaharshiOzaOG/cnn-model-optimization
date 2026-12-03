@@ -28,4 +28,6 @@ Compression: `(571,759 / 3,811,680) × (4/32) × (3.3494/4) = 0.0157` → **≈6
 | `mmoza_project_2_report.pdf` | My report |
 | `course_material/CSC591-791_Lab2_assignment.pdf` | Professor's Lab 2 handout (assignments 1–6, grading, compression formula) |
 
+📚 **Step-by-step study notes (with diagrams and links into the code): [docs/](docs/README.md)**
+
 See **[LEARNING_GUIDE.md](LEARNING_GUIDE.md)** for concepts, a code walkthrough, and how to run it.
